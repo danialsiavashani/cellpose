@@ -7,10 +7,28 @@ from pathlib import Path
 import torch
 from torch import nn
 from tqdm import trange
+from typing import NamedTuple
 
 import logging
 
 train_logger = logging.getLogger(__name__)
+
+class _TrainTestData(NamedTuple):
+    """Processed training and testing data."""
+    train_data: list | None
+    train_labels: list | None
+    train_files: list | None
+    train_labels_files: list | None
+    train_probs: np.ndarray
+    diam_train: np.ndarray
+    test_data: list | None
+    test_labels: list | None
+    test_files: list | None
+    test_labels_files: list | None
+    test_probs: np.ndarray | None
+    diam_test: np.ndarray | None
+    normed: bool
+
 
 def _loss_fn_class(lbl, y, class_weights=None):
     """
@@ -165,8 +183,9 @@ def _process_train_test(train_data=None, train_labels=None, train_files=None,
         normalize_params (dict): Dictionary of normalization parameters.
         device (torch.device): Device to use for computation.
 
-    Returns:
-        tuple: A tuple containing the processed train and test data and sampling probabilities and diameters.
+        Returns:
+        _TrainTestData: Named fields containing the processed training and
+            testing data, sampling probabilities, diameters, and normalization flag.
     """
     if device == None:
         device = torch.device('cuda') if torch.cuda.is_available() else torch.device('mps') if torch.backends.mps.is_available() else None
@@ -301,9 +320,23 @@ def _process_train_test(train_data=None, train_labels=None, train_files=None,
         test_data = _reshape_norm(test_data, channel_axis=channel_axis,
                                   normalize_params=normalize_params)
 
-    return (train_data, train_labels, train_files, train_labels_files, train_probs,
-            diam_train, test_data, test_labels, test_files, test_labels_files,
-            test_probs, diam_test, normed)
+    return _TrainTestData(
+        train_data=train_data,
+        train_labels=train_labels,
+        train_files=train_files,
+        train_labels_files=train_labels_files,
+        train_probs=train_probs,
+        diam_train=diam_train,
+        test_data=test_data,
+        test_labels=test_labels,
+        test_files=test_files,
+        test_labels_files=test_labels_files,
+        test_probs=test_probs,
+        diam_test=diam_test,
+        normed=normed
+    )
+
+
 
 
 def train_seg(net, train_data=None, train_labels=None, train_files=None,
@@ -387,9 +420,20 @@ def train_seg(net, train_data=None, train_labels=None, train_files=None,
                               load_files=load_files, min_train_masks=min_train_masks,
                               compute_flows=compute_flows, channel_axis=channel_axis,
                               normalize_params=normalize_params, device=net.device)
-    (train_data, train_labels, train_files, train_labels_files, train_probs, diam_train,
-     test_data, test_labels, test_files, test_labels_files, test_probs, diam_test,
-     normed) = out
+    train_data = out.train_data
+    train_labels = out.train_labels
+    train_files = out.train_files
+    train_labels_files = out.train_labels_files
+    train_probs = out.train_probs
+    diam_train = out.diam_train
+    test_data = out.test_data
+    test_labels = out.test_labels
+    test_files = out.test_files
+    test_labels_files = out.test_labels_files
+    test_probs = out.test_probs
+    diam_test = out.diam_test
+    normed = out.normed
+
     # already normalized, do not normalize during training
     if normed:
         kwargs = {}
