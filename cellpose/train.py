@@ -130,6 +130,24 @@ def _get_batch(inds, data=None, labels=None, files=None, labels_files=None,
         lbls = [labels[i][1:] for i in inds]
     return imgs, lbls
 
+def _prepare_batch(inds, data, labels, files, labels_files,
+                   diameters, net, rescale, bsize, scale_range,
+                   device, **kwargs):
+    imgs, lbls = _get_batch(inds, data=data, labels=labels,
+                            files=files, labels_files=labels_files,
+                            **kwargs)
+
+    diams = np.array([diameters[i] for i in inds])
+    rsc = diams / net.diam_mean.item() if rescale else np.ones(
+        len(diams), "float32")
+
+    X, lbl = random_rotate_and_resize(
+        imgs, lbls=lbls, rescale=rsc,
+        bsize=bsize, scale_range=scale_range,
+        device=device)[:2]
+
+    return X, lbl
+
 def _reshape_norm_save(files, channels=None, channel_axis=None,
                        normalize_params={"normalize": False}):
     """ not currently used -- normalization happening on each batch if not load_files """
@@ -496,16 +514,13 @@ def train_seg(net, train_data=None, train_labels=None, train_files=None,
         for k in range(0, nimg_per_epoch, batch_size):
             kend = min(k + batch_size, nimg_per_epoch)
             inds = rperm[k:kend]
-            imgs, lbls = _get_batch(inds, data=train_data, labels=train_labels,
-                                    files=train_files, labels_files=train_labels_files,
-                                    **kwargs)
-            diams = np.array([diam_train[i] for i in inds])
-            rsc = diams / net.diam_mean.item() if rescale else np.ones(
-                len(diams), "float32")
-            # augmentations
-            X, lbl = random_rotate_and_resize(imgs, lbls=lbls, rescale=rsc, 
-                                              bsize=bsize, scale_range=scale_range,
-                                              device=device)[:2]
+            X, lbl = _prepare_batch(
+                inds, data=train_data, labels=train_labels,
+                files=train_files, labels_files=train_labels_files,
+                diameters=diam_train, net=net, rescale=rescale,
+                bsize=bsize, scale_range=scale_range,
+                device=device, **kwargs)
+
             
             with torch.autocast(device_type=device.type, dtype=net.dtype):
                 y = net(X)[0]
@@ -539,16 +554,12 @@ def train_seg(net, train_data=None, train_labels=None, train_files=None,
                     with torch.no_grad():
                         net.eval()
                         inds = rperm[ibatch:ibatch + batch_size]
-                        imgs, lbls = _get_batch(inds, data=test_data,
-                                                labels=test_labels, files=test_files,
-                                                labels_files=test_labels_files,
-                                                **kwargs)
-                        diams = np.array([diam_test[i] for i in inds])
-                        rsc = diams / net.diam_mean.item() if rescale else np.ones(
-                            len(diams), "float32")
-                        X, lbl = random_rotate_and_resize(
-                            imgs, lbls=lbls, rescale=rsc, scale_range=scale_range,
-                            bsize=bsize, device=device)[:2]
+                        X, lbl = _prepare_batch(
+                            inds, data=test_data, labels=test_labels,
+                            files=test_files, labels_files=test_labels_files,
+                            diameters=diam_test, net=net, rescale=rescale,
+                            bsize=bsize, scale_range=scale_range,
+                            device=device, **kwargs)
 
                         with torch.autocast(device_type=device.type, dtype=net.dtype):
                             y = net(X)[0]

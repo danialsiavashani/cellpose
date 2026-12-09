@@ -5,6 +5,7 @@ import torch
 from pathlib import Path
 import numpy as np
 import pytest
+from types import SimpleNamespace
 
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
@@ -194,3 +195,32 @@ def test_process_train_test_with_files(monkeypatch):
     _assert_no_test_data(result)
 
     assert result.normed is False
+
+@pytest.mark.parametrize("rescale, expected", [
+    (True, [2.0, 0.5]),
+    (False, [1.0, 1.0]),
+])
+def test_prepare_batch(monkeypatch, rescale, expected):
+    inds = np.array([2, 0])
+    diameters = np.array([10, 20, 40])
+    net = SimpleNamespace(diam_mean=np.array(20.0))
+    imgs = [np.zeros((3, 4, 4), dtype=np.float32) for _ in inds]
+    lbls = [np.zeros((3, 4, 4), dtype=np.float32) for _ in inds]
+
+    monkeypatch.setattr(train, "_get_batch",
+                        lambda *args, **kwargs: (imgs, lbls))
+
+    def fake_augmentation(imgs, **kwargs):
+        np.testing.assert_allclose(kwargs["rescale"], expected)
+        if not rescale:
+            assert kwargs["rescale"].dtype == np.float32
+        return imgs, lbls, None
+
+    monkeypatch.setattr(train, "random_rotate_and_resize", fake_augmentation)
+
+    X, lbl = train._prepare_batch(
+        inds, None, None, None, None,
+        diameters, net, rescale, 224, 0.5, "cpu")
+
+    assert X is imgs
+    assert lbl is lbls
