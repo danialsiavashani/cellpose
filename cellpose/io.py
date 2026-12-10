@@ -742,6 +742,31 @@ def save_rois(masks, file_name, multiprocessing=None, prefix='', pad=False):
     file_name = os.path.splitext(file_name)[0] + '_rois.zip'
     roiwrite(file_name, rois, mode='w')
 
+def _resolve_output_paths(file_names, savedir, dir_above, in_folders):
+    if savedir is None:
+        if dir_above:
+            savedir = Path(file_names).parent.parent#go up a level to save in its own folder
+        else:
+            savedir = Path(file_names).parent
+
+    savedir = Path(savedir).resolve()
+    check_dir(savedir)
+
+    basename = os.path.splitext(os.path.basename(file_names))[0]
+    if in_folders:
+        maskdir = os.path.join(savedir, "masks")
+        outlinedir = os.path.join(savedir, "outlines")
+        txtdir = os.path.join(savedir, "txt_outlines")
+        flowdir = os.path.join(savedir, "flows")
+    else:
+        maskdir = savedir
+        outlinedir = savedir
+        txtdir = savedir
+        flowdir = savedir
+
+    check_dir(maskdir)
+
+    return savedir, basename, maskdir, outlinedir, txtdir, flowdir
 
 def save_masks(images, masks, flows, file_names, png=True, tif=False, channels=[0, 0],
                suffix="_cp_masks", save_flows=False, save_outlines=False, dir_above=False,
@@ -801,28 +826,11 @@ def save_masks(images, masks, flows, file_names, png=True, tif=False, channels=[
             save_flows = False
             save_txt = False
 
-    if savedir is None:
-        if dir_above:
-            savedir = Path(file_names).parent.parent#go up a level to save in its own folder
-        else:
-            savedir = Path(file_names).parent
+    savedir, basename, maskdir, outlinedir, txtdir, flowdir = (
+        _resolve_output_paths(file_names, savedir, dir_above, in_folders)
+    )
 
-    savedir = Path(savedir).resolve()
-    check_dir(savedir)
 
-    basename = os.path.splitext(os.path.basename(file_names))[0]
-    if in_folders:
-        maskdir = os.path.join(savedir, "masks")
-        outlinedir = os.path.join(savedir, "outlines")
-        txtdir = os.path.join(savedir, "txt_outlines")
-        flowdir = os.path.join(savedir, "flows")
-    else:
-        maskdir = savedir
-        outlinedir = savedir
-        txtdir = savedir
-        flowdir = savedir
-
-    check_dir(maskdir)
 
     exts = []
     if masks.ndim > 2:
