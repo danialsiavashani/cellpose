@@ -224,3 +224,85 @@ def test_prepare_batch(monkeypatch, rescale, expected):
 
     assert X is imgs
     assert lbl is lbls
+
+
+
+@pytest.mark.parametrize(
+    "nmasks, min_train_masks, expected_indices",
+    [
+        ([2, 5, 8], 5, [1, 2]),
+        ([5, 6, 8], 5, [0, 1, 2]),
+        ([1, 2, 3], 0, [0, 1, 2]),
+        ([1, 2, 3], 5, []),
+    ],
+    ids=[
+        "some_removed",
+        "none_removed",
+        "filtering_disabled",
+        "all_removed",
+    ],
+)
+def test_filter_training_samples(nmasks, min_train_masks, expected_indices):
+    train_data = [np.full((2, 2), i) for i in range(3)]
+    train_labels = [np.full((2, 2), i + 10) for i in range(3)]
+    train_files = ["image1.tif", "image2.tif", "image3.tif"]
+    train_labels_files = ["label1.tif", "label2.tif", "label3.tif"]
+    train_probs = np.array([0.2, 0.3, 0.5])
+    diam_train = np.array([10., 20., 30.])
+
+    result = train._filter_training_samples(
+        np.array(nmasks), min_train_masks,
+        train_data, train_labels, train_files,
+        train_labels_files, train_probs, diam_train, 3
+    )
+
+    np.testing.assert_array_equal(
+        result.train_probs, train_probs[expected_indices]
+    )
+
+    np.testing.assert_array_equal(
+        result.diam_train, diam_train[expected_indices]
+    )
+
+    assert result.train_files == [
+        train_files[i] for i in expected_indices
+    ]
+
+    assert len(result.train_data) == len(expected_indices)
+
+    for actual, index in zip(result.train_data, expected_indices):
+        np.testing.assert_array_equal(actual, train_data[index])
+
+    assert result.train_labels_files == [
+        train_labels_files[i] for i in expected_indices
+    ]
+
+    assert len(result.train_labels) == len(expected_indices)
+
+    for actual, index in zip(result.train_labels, expected_indices):
+        np.testing.assert_array_equal(actual, train_labels[index])
+
+    assert result.nimg == len(expected_indices)
+
+
+def test_filter_training_samples_optional_fields(caplog):
+    train_data = [np.full((2, 2), i) for i in range(3)]
+    train_labels = [np.full((2, 2), i + 10) for i in range(3)]
+    nmasks = np.array([2, 5, 8])
+    diam_train = np.array([10., 20., 30.])
+
+    result = train._filter_training_samples(
+        nmasks, 5, train_data, train_labels,
+        None, None, None, diam_train, 3
+    )
+
+    assert result.train_files is None
+    assert result.train_labels_files is None
+    assert result.train_probs is None
+    assert result.nimg == 2
+
+    np.testing.assert_array_equal(
+        result.diam_train, [20., 30.]
+    )
+
+    assert "1 train images with number of masks less than min_train_masks" in caplog.text
