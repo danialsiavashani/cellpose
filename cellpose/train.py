@@ -172,12 +172,57 @@ def _reshape_norm_save(files, channels=None, channel_axis=None,
     #                     channel_axis=channel_axis, normalize_params=normalize_params)
 
 
+class _FilteredTrainingSamples(NamedTuple):
+    train_data: list | None
+    train_labels: list | None
+    train_files: list | None
+    train_labels_files: list | None
+    train_probs: np.ndarray | None
+    diam_train: np.ndarray
+    nimg: int
+
+
+def _filter_training_samples(nmasks, min_train_masks, train_data,
+                             train_labels, train_files, train_labels_files,
+                             train_probs, diam_train, nimg):
+    ### check to remove training images with too few masks
+    if min_train_masks > 0:
+        nremove = (nmasks < min_train_masks).sum()
+        if nremove > 0:
+            train_logger.warning(
+                f"{nremove} train images with number of masks less than min_train_masks ({min_train_masks}), removing from train set"
+            )
+            ikeep = np.nonzero(nmasks >= min_train_masks)[0]
+            if train_data is not None:
+                train_data = [train_data[i] for i in ikeep]
+                train_labels = [train_labels[i] for i in ikeep]
+            if train_files is not None:
+                train_files = [train_files[i] for i in ikeep]
+            if train_labels_files is not None:
+                train_labels_files = [train_labels_files[i] for i in ikeep]
+            if train_probs is not None:
+                train_probs = train_probs[ikeep]
+            diam_train = diam_train[ikeep]
+            nimg = len(ikeep)
+
+    return _FilteredTrainingSamples(
+        train_data=train_data,
+        train_labels=train_labels,
+        train_files=train_files,
+        train_labels_files=train_labels_files,
+        train_probs=train_probs,
+        diam_train=diam_train,
+        nimg=nimg
+    )
+
+
 def _process_train_test(train_data=None, train_labels=None, train_files=None,
                         train_labels_files=None, train_probs=None, test_data=None,
                         test_labels=None, test_files=None, test_labels_files=None,
                         test_probs=None, load_files=True, min_train_masks=5,
                         compute_flows=False, normalize_params={"normalize": False}, 
                         channel_axis=None, device=None):
+
     """
     Process train and test data.
 
@@ -297,25 +342,19 @@ def _process_train_test(train_data=None, train_labels=None, train_files=None,
     else:
         diam_test = None
 
-    ### check to remove training images with too few masks
-    if min_train_masks > 0:
-        nremove = (nmasks < min_train_masks).sum()
-        if nremove > 0:
-            train_logger.warning(
-                f"{nremove} train images with number of masks less than min_train_masks ({min_train_masks}), removing from train set"
-            )
-            ikeep = np.nonzero(nmasks >= min_train_masks)[0]
-            if train_data is not None:
-                train_data = [train_data[i] for i in ikeep]
-                train_labels = [train_labels[i] for i in ikeep]
-            if train_files is not None:
-                train_files = [train_files[i] for i in ikeep]
-            if train_labels_files is not None:
-                train_labels_files = [train_labels_files[i] for i in ikeep]
-            if train_probs is not None:
-                train_probs = train_probs[ikeep]
-            diam_train = diam_train[ikeep]
-            nimg = len(train_data)
+    filtered = _filter_training_samples(
+        nmasks, min_train_masks, train_data,
+        train_labels, train_files, train_labels_files,
+        train_probs, diam_train, nimg
+    )
+
+    train_data = filtered.train_data
+    train_labels = filtered.train_labels
+    train_files = filtered.train_files
+    train_labels_files = filtered.train_labels_files
+    train_probs = filtered.train_probs
+    diam_train = filtered.diam_train
+    nimg = filtered.nimg
 
     ### normalize probabilities
     train_probs = 1. / nimg * np.ones(nimg,
