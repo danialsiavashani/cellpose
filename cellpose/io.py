@@ -646,32 +646,8 @@ def masks_flows_to_seg(images, masks, flows, file_names,
     if len(channels) == 1:
         channels = channels[0]
 
-    flowi = []
-    if flows[0].ndim == 3:
-        Ly, Lx = masks.shape[-2:]
-        flowi.append(
-            cv2.resize(flows[0], (Lx, Ly), interpolation=cv2.INTER_NEAREST)[np.newaxis,
-                                                                            ...])
-    else:
-        flowi.append(flows[0])
+    flowi = _prepare_flows_for_seg(masks, flows)
 
-    if flows[0].ndim == 3:
-        cellprob = (np.clip(transforms.normalize99(flows[2]), 0, 1) * 255).astype(
-            np.uint8)
-        cellprob = cv2.resize(cellprob, (Lx, Ly), interpolation=cv2.INTER_NEAREST)
-        flowi.append(cellprob[np.newaxis, ...])
-        flowi.append(np.zeros(flows[0].shape, dtype=np.uint8))
-        flowi[-1] = flowi[-1][np.newaxis, ...]
-    else:
-        flowi.append(
-            (np.clip(transforms.normalize99(flows[2]), 0, 1) * 255).astype(np.uint8))
-        flowi.append((flows[1][0] / 10 * 127 + 127).astype(np.uint8))
-    if len(flows) > 2:
-        if len(flows) > 3:
-            flowi.append(flows[3])
-        else:
-            flowi.append([])
-        flowi.append(np.concatenate((flows[1], flows[2][np.newaxis, ...]), axis=0))
     outlines = masks * utils.masks_to_outlines(masks)
     base = os.path.splitext(file_names)[0]
 
@@ -699,6 +675,36 @@ def masks_flows_to_seg(images, masks, flows, file_names,
         dat["img_restore"] = imgs_restore
 
     np.save(base + "_seg.npy", dat)
+
+def _prepare_flows_for_seg(masks, flows):
+    flowi = []
+    if flows[0].ndim == 3:
+        Ly, Lx = masks.shape[-2:]
+        flowi.append(
+            cv2.resize(flows[0], (Lx, Ly), interpolation=cv2.INTER_NEAREST)[np.newaxis,
+            ...])
+    else:
+        flowi.append(flows[0])
+
+    if flows[0].ndim == 3:
+        cellprob = (np.clip(transforms.normalize99(flows[2]), 0, 1) * 255).astype(
+            np.uint8)
+        cellprob = cv2.resize(cellprob, (Lx, Ly), interpolation=cv2.INTER_NEAREST)
+        flowi.append(cellprob[np.newaxis, ...])
+        flowi.append(np.zeros(flows[0].shape, dtype=np.uint8))
+        flowi[-1] = flowi[-1][np.newaxis, ...]
+    else:
+        flowi.append(
+            (np.clip(transforms.normalize99(flows[2]), 0, 1) * 255).astype(np.uint8))
+        flowi.append((flows[1][0] / 10 * 127 + 127).astype(np.uint8))
+    if len(flows) > 2:
+        if len(flows) > 3:
+            flowi.append(flows[3])
+        else:
+            flowi.append([])
+        flowi.append(np.concatenate((flows[1], flows[2][np.newaxis, ...]), axis=0))
+
+    return flowi
 
 def save_to_png(images, masks, flows, file_names):
     """ deprecated (runs io.save_masks with png=True)

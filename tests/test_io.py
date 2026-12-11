@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from cellpose import io
+import numpy as np
 
 
 def test_get_image_files_filters_generated_outputs(tmp_path):
@@ -70,3 +71,82 @@ def test_resolve_output_paths(tmp_path, explicit_dir, dir_above, in_folders):
         assert Path(outlinedir) == expected_dir
         assert Path(txtdir) == expected_dir
         assert Path(flowdir) == expected_dir
+
+@pytest.mark.parametrize("ndim, extra_flow", [
+    (2, False),
+    (2, True),
+    (3, False),
+    (3, True),
+])
+def test_masks_flows_to_seg_preserves_format(tmp_path, ndim, extra_flow):
+    shape = (2, 2) if ndim == 2 else (2, 2, 2)
+
+    masks = np.zeros(shape, dtype=np.uint16)
+    masks.flat[0] = 1
+    images = np.zeros(shape, dtype=np.float32)
+
+    rgb_flow = np.full(shape + (3,), 100, dtype=np.uint8)
+    vector_flow = np.full((ndim,) + shape, 5, dtype=np.float32)
+    cellprob = np.tile([0., 1.], shape[:-1] + (1,)).astype(np.float32)
+
+    flows = [rgb_flow, vector_flow, cellprob]
+
+    if extra_flow:
+        flows.append(np.full(shape, 7, dtype=np.float32))
+
+    file_name = str(tmp_path / "sample.tif")
+
+    io.masks_flows_to_seg(images, masks, flows, file_name)
+
+    saved = np.load(
+        tmp_path / "sample_seg.npy", allow_pickle=True
+    ).item()
+
+    np.testing.assert_array_equal(saved["masks"], masks)
+    assert saved["masks"].dtype == np.uint16
+    assert len(saved["flows"]) == 5
+    assert saved["filename"] == file_name
+    assert np.isnan(saved["diameter"])
+
+    assert set(saved) == {
+        "outlines", "masks", "chan_choose", "ismanual",
+        "filename", "flows", "diameter"
+    }
+
+    assert saved["chan_choose"] == [0, 0]
+    np.testing.assert_array_equal(saved["ismanual"], [False])
+
+    saved_flows = saved["flows"]
+
+    expected_cellprob = (cellprob * 255).astype(np.uint8)
+
+    if ndim == 2:
+        expected_rgb = rgb_flow[np.newaxis, ...]
+        expected_cellprob = expected_cellprob[np.newaxis, ...]
+        expected_placeholder = np.zeros(
+            (1,) + rgb_flow.shape, dtype=np.uint8
+        )
+    else:
+        expected_rgb = rgb_flow
+        expected_placeholder = np.full(shape, 190, dtype=np.uint8)
+
+    np.testing.assert_array_equal(saved_flows[0], expected_rgb)
+    np.testing.assert_array_equal(saved_flows[1], expected_cellprob)
+    np.testing.assert_array_equal(saved_flows[2], expected_placeholder)
+
+    assert saved_flows[0].dtype == np.uint8
+    assert saved_flows[1].dtype == np.uint8
+    assert saved_flows[2].dtype == np.uint8
+
+    if extra_flow:
+        np.testing.assert_array_equal(saved_flows[3], flows[3])
+        assert saved_flows[3].dtype == flows[3].dtype
+    else:
+        assert saved_flows[3] == []
+
+    expected_combined = np.concatenate(
+        (vector_flow, cellprob[np.newaxis, ...]), axis=0
+    )
+
+    np.testing.assert_array_equal(saved_flows[4], expected_combined)
+    assert saved_flows[4].dtype == np.float32
