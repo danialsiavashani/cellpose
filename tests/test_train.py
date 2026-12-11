@@ -306,3 +306,28 @@ def test_filter_training_samples_optional_fields(caplog):
     )
 
     assert "1 train images with number of masks less than min_train_masks" in caplog.text
+
+
+def test_filter_training_samples_file_only():
+    nmasks = np.array([2, 5, 8])
+    train_files = ["image1.tif", "image2.tif", "image3.tif"]
+    train_labels_files = ["label1.tif", "label2.tif", "label3.tif"]
+    train_probs = np.array([0.2, 0.3, 0.5])
+    diam_train = np.array([10., 20., 30.])
+
+    result = train._filter_training_samples(
+        nmasks, 5, None, None,
+        train_files, train_labels_files,
+        train_probs, diam_train, 3
+    )
+
+    assert result.train_data is None
+    assert result.train_labels is None
+
+    assert result.train_files == ["image2.tif", "image3.tif"]
+    assert result.train_labels_files == ["label2.tif", "label3.tif"]
+
+    np.testing.assert_array_equal(result.train_probs, [0.3, 0.5])
+    np.testing.assert_array_equal(result.diam_train, [20., 30.])
+
+    assert result.nimg == 2

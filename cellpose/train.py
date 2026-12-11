@@ -203,7 +203,7 @@ def _filter_training_samples(nmasks, min_train_masks, train_data,
             if train_probs is not None:
                 train_probs = train_probs[ikeep]
             diam_train = diam_train[ikeep]
-            nimg = len(train_data)
+            nimg = len(ikeep)
 
     return _FilteredTrainingSamples(
         train_data=train_data,
